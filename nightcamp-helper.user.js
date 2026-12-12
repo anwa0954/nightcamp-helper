@@ -1,14 +1,16 @@
 // ==UserScript==
 // @name         Night Camp Smart Assistant
 // @namespace    http://tampermonkey.net/
-// @version      1.0.1
+// @version      1.0.2
 // @description  ผู้ช่วยฟาร์มต่อเนื่อง Night Camp + แจ้งเตือน Telegram
 // @author       anwat0954
-// @match        *://play.nightcamp.app/*
+// @match        *://*.nightcamp.app/*
+// @match        *://nightcamp.app/*
 // @updateURL    https://raw.githubusercontent.com/anwat0954/nightcamp-helper/main/nightcamp-helper.user.js
 // @downloadURL  https://raw.githubusercontent.com/anwat0954/nightcamp-helper/main/nightcamp-helper.user.js
 // @grant        GM_xmlhttpRequest
 // @connect      api.telegram.org
+// @run-at       document-idle
 // ==/UserScript==
 
 (function() {
@@ -27,48 +29,115 @@
     };
 
     // ================= สร้างหน้าต่างควบคุม (Floating UI) =================
-    const ui = document.createElement('div');
-    ui.id = 'nc-helper-ui';
-    ui.style.cssText = `
-        position: fixed; bottom: 14px; left: 14px; z-index: 999999;
-        background: rgba(18, 22, 28, 0.92); color: #f0f4f8;
-        border: 1px solid #3a4556; border-radius: 10px;
-        padding: 12px 14px; font-family: sans-serif; font-size: 13px;
-        width: 265px; box-shadow: 0 4px 15px rgba(0,0,0,0.5);
-        user-select: none;
-    `;
-    ui.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid #2c3545; padding-bottom:6px;">
-            <strong style="color:#63b3ed;">⛺ Night Camp Helper v1.0.1</strong>
-            <span id="nch-ch" style="font-size:11px; background:#2d3748; padding:2px 6px; border-radius:4px;">CH: -</span>
-        </div>
-        <div style="margin-bottom:8px; line-height:1.5;">
-            <div>📍 แมพฟาร์ม: <b id="nch-map" style="color:#fbd38d;">${STATE.targetMap || 'ยังไม่บันทึก'}</b></div>
-            <div>👥 คนในแมพ: <b id="nch-players">0</b> คน</div>
-            <div style="font-size:12px; color:#a0aec0; margin-top:2px;">สถานะ: <span id="nch-status">${STATE.statusText}</span></div>
-        </div>
-        <div style="display:flex; gap:5px; margin-bottom:8px;">
-            <button id="nch-setmap" style="flex:1; padding:4px; background:#3182ce; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:12px;">📌 จำแมพนี้</button>
-            <select id="nch-maxp" style="padding:4px; background:#2d3748; color:#fff; border:1px solid #4a5568; border-radius:4px; font-size:12px;">
-                <option value="2" ${STATE.maxPlayers === 2 ? 'selected' : ''}>หนีเมื่อ > 2 คน</option>
-                <option value="3" ${STATE.maxPlayers === 3 ? 'selected' : ''}>หนีเมื่อ > 3 คน</option>
-                <option value="4" ${STATE.maxPlayers === 4 ? 'selected' : ''}>หนีเมื่อ > 4 คน</option>
-                <option value="99" ${STATE.maxPlayers === 99 ? 'selected' : ''}>ไม่ย้าย CH</option>
-            </select>
-        </div>
-        <details style="margin-bottom:8px; background:#1a202c; padding:6px; border-radius:5px; border:1px solid #2d3748;">
-            <summary style="cursor:pointer; font-size:12px; color:#90cdf4;">🔔 ตั้งค่าแจ้งเตือน Telegram</summary>
-            <div style="margin-top:6px; display:flex; flex-direction:column; gap:5px;">
-                <input id="nch-tg-token" type="password" placeholder="ใส่ Bot Token" value="${STATE.tgToken}" style="padding:4px; background:#2d3748; color:#fff; border:1px solid #4a5568; border-radius:4px; font-size:12px;">
-                <input id="nch-tg-chat" type="text" placeholder="ใส่ Chat ID" value="${STATE.tgChatId}" style="padding:4px; background:#2d3748; color:#fff; border:1px solid #4a5568; border-radius:4px; font-size:12px;">
-                <button id="nch-tg-save" style="padding:4px; background:#319795; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:12px;">💾 บันทึก & ทดสอบส่งข้อความ</button>
+    function ensureUI() {
+        if (document.getElementById('nc-helper-ui')) return;
+        if (!document.body) return;
+
+        const ui = document.createElement('div');
+        ui.id = 'nc-helper-ui';
+        ui.style.cssText = `
+            position: fixed; bottom: 135px; left: 14px; z-index: 2147483647;
+            background: rgba(18, 22, 28, 0.94); color: #f0f4f8;
+            border: 1px solid #4a5568; border-radius: 10px;
+            padding: 12px 14px; font-family: sans-serif; font-size: 13px;
+            width: 265px; box-shadow: 0 4px 15px rgba(0,0,0,0.65);
+            user-select: none; pointer-events: auto;
+        `;
+        ui.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid #2c3545; padding-bottom:6px;">
+                <strong style="color:#63b3ed;">⛺ Night Camp Helper v1.0.2</strong>
+                <span id="nch-ch" style="font-size:11px; background:#2d3748; padding:2px 6px; border-radius:4px;">CH: -</span>
             </div>
-        </details>
-        <button id="nch-toggle" style="width:100%; padding:7px; font-weight:bold; background:#38a169; color:#fff; border:none; border-radius:5px; cursor:pointer;">
-            ▶ เริ่มระบบผู้ช่วย
-        </button>
-    `;
-    document.body.appendChild(ui);
+            <div style="margin-bottom:8px; line-height:1.5;">
+                <div>📍 แมพฟาร์ม: <b id="nch-map" style="color:#fbd38d;">${STATE.targetMap || 'ยังไม่บันทึก'}</b></div>
+                <div>👥 คนในแมพ: <b id="nch-players">0</b> คน</div>
+                <div style="font-size:12px; color:#a0aec0; margin-top:2px;">สถานะ: <span id="nch-status">${STATE.statusText}</span></div>
+            </div>
+            <div style="display:flex; gap:5px; margin-bottom:8px;">
+                <button id="nch-setmap" style="flex:1; padding:4px; background:#3182ce; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:12px;">📌 จำแมพนี้</button>
+                <select id="nch-maxp" style="padding:4px; background:#2d3748; color:#fff; border:1px solid #4a5568; border-radius:4px; font-size:12px;">
+                    <option value="2" ${STATE.maxPlayers === 2 ? 'selected' : ''}>หนีเมื่อ > 2 คน</option>
+                    <option value="3" ${STATE.maxPlayers === 3 ? 'selected' : ''}>หนีเมื่อ > 3 คน</option>
+                    <option value="4" ${STATE.maxPlayers === 4 ? 'selected' : ''}>หนีเมื่อ > 4 คน</option>
+                    <option value="99" ${STATE.maxPlayers === 99 ? 'selected' : ''}>ไม่ย้าย CH</option>
+                </select>
+            </div>
+            <details style="margin-bottom:8px; background:#1a202c; padding:6px; border-radius:5px; border:1px solid #2d3748;">
+                <summary style="cursor:pointer; font-size:12px; color:#90cdf4;">🔔 ตั้งค่าแจ้งเตือน Telegram</summary>
+                <div style="margin-top:6px; display:flex; flex-direction:column; gap:5px;">
+                    <input id="nch-tg-token" type="password" placeholder="ใส่ Bot Token" value="${STATE.tgToken}" style="padding:4px; background:#2d3748; color:#fff; border:1px solid #4a5568; border-radius:4px; font-size:12px;">
+                    <input id="nch-tg-chat" type="text" placeholder="ใส่ Chat ID" value="${STATE.tgChatId}" style="padding:4px; background:#2d3748; color:#fff; border:1px solid #4a5568; border-radius:4px; font-size:12px;">
+                    <button id="nch-tg-save" style="padding:4px; background:#319795; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:12px;">💾 บันทึก & ทดสอบส่งข้อความ</button>
+                </div>
+            </details>
+            <button id="nch-toggle" style="width:100%; padding:7px; font-weight:bold; background:${STATE.enabled ? '#e53e3e' : '#38a169'}; color:#fff; border:none; border-radius:5px; cursor:pointer;">
+                ${STATE.enabled ? '⏹ หยุดระบบผู้ช่วย' : '▶ เริ่มระบบผู้ช่วย'}
+            </button>
+        `;
+        document.body.appendChild(ui);
+        bindUIEvents();
+    }
+
+    function bindUIEvents() {
+        const setMapBtn = document.getElementById('nch-setmap');
+        if (setMapBtn) {
+            setMapBtn.addEventListener('click', () => {
+                const data = getGameData();
+                if (data.mapId) {
+                    STATE.targetMap = data.mapId;
+                    localStorage.setItem('nc_bot_map', data.mapId);
+                    const mapEl = document.getElementById('nch-map');
+                    if (mapEl) mapEl.textContent = data.mapId;
+                    setStatus(`📌 บันทึกแมพ ${data.mapId} แล้ว`);
+                }
+            });
+        }
+
+        const maxpSel = document.getElementById('nch-maxp');
+        if (maxpSel) {
+            maxpSel.addEventListener('change', (e) => {
+                STATE.maxPlayers = parseInt(e.target.value, 10);
+                localStorage.setItem('nc_bot_maxp', STATE.maxPlayers);
+            });
+        }
+
+        const tgSaveBtn = document.getElementById('nch-tg-save');
+        if (tgSaveBtn) {
+            tgSaveBtn.addEventListener('click', () => {
+                STATE.tgToken = document.getElementById('nch-tg-token').value.trim();
+                STATE.tgChatId = document.getElementById('nch-tg-chat').value.trim();
+                localStorage.setItem('nc_tg_token', STATE.tgToken);
+                localStorage.setItem('nc_tg_chatid', STATE.tgChatId);
+                sendTelegram('✅ เชื่อมต่อระบบแจ้งเตือน Night Camp Helper สำเร็จ!');
+                setStatus('💾 บันทึก Telegram และส่งทดสอบแล้ว');
+            });
+        }
+
+        const toggleBtn = document.getElementById('nch-toggle');
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', (e) => {
+                STATE.enabled = !STATE.enabled;
+                if (STATE.enabled) {
+                    if (!STATE.targetMap) {
+                        const data = getGameData();
+                        if (data.mapId && data.mapId !== 'camp') {
+                            STATE.targetMap = data.mapId;
+                            localStorage.setItem('nc_bot_map', data.mapId);
+                            const mapEl = document.getElementById('nch-map');
+                            if (mapEl) mapEl.textContent = data.mapId;
+                        }
+                    }
+                    e.target.textContent = '⏹ หยุดระบบผู้ช่วย';
+                    e.target.style.background = '#e53e3e';
+                    setStatus('เริ่มทำงาน...');
+                } else {
+                    e.target.textContent = '▶ เริ่มระบบผู้ช่วย';
+                    e.target.style.background = '#38a169';
+                    setStatus('หยุดทำงานชั่วคราว');
+                }
+            });
+        }
+    }
 
     // ================= ฟังก์ชันส่งแจ้งเตือน Telegram =================
     function sendTelegram(msg) {
@@ -142,11 +211,15 @@
 
     // ================= ลำดับการทำงานอัตโนมัติ =================
     async function runRoutine() {
-        if (!STATE.enabled || STATE.busy) return;
+        ensureUI();
         const data = getGameData();
 
-        document.getElementById('nch-ch').textContent = `CH: ${data.chId}`;
-        document.getElementById('nch-players').textContent = data.playerCount;
+        const chEl = document.getElementById('nch-ch');
+        const plEl = document.getElementById('nch-players');
+        if (chEl) chEl.textContent = `CH: ${data.chId}`;
+        if (plEl) plEl.textContent = data.playerCount;
+
+        if (!STATE.enabled || STATE.busy) return;
 
         // 1. เช็กสถานะตัวละครตาย
         const fallWin = document.getElementById('p3fall');
@@ -252,51 +325,6 @@
         setStatus('✅ กำลังฟาร์มต่อเนื่อง...');
     }
 
-    // ================= ผูกปุ่มควบคุม UI =================
-    document.getElementById('nch-setmap').addEventListener('click', () => {
-        const data = getGameData();
-        if (data.mapId) {
-            STATE.targetMap = data.mapId;
-            localStorage.setItem('nc_bot_map', data.mapId);
-            document.getElementById('nch-map').textContent = data.mapId;
-            setStatus(`📌 บันทึกแมพ ${data.mapId} แล้ว`);
-        }
-    });
-
-    document.getElementById('nch-maxp').addEventListener('change', (e) => {
-        STATE.maxPlayers = parseInt(e.target.value, 10);
-        localStorage.setItem('nc_bot_maxp', STATE.maxPlayers);
-    });
-
-    document.getElementById('nch-tg-save').addEventListener('click', () => {
-        STATE.tgToken = document.getElementById('nch-tg-token').value.trim();
-        STATE.tgChatId = document.getElementById('nch-tg-chat').value.trim();
-        localStorage.setItem('nc_tg_token', STATE.tgToken);
-        localStorage.setItem('nc_tg_chatid', STATE.tgChatId);
-        sendTelegram('✅ เชื่อมต่อระบบแจ้งเตือน Night Camp Helper สำเร็จ!');
-        setStatus('💾 บันทึก Telegram และส่งทดสอบแล้ว');
-    });
-
-    document.getElementById('nch-toggle').addEventListener('click', (e) => {
-        STATE.enabled = !STATE.enabled;
-        if (STATE.enabled) {
-            if (!STATE.targetMap) {
-                const data = getGameData();
-                if (data.mapId && data.mapId !== 'camp') {
-                    STATE.targetMap = data.mapId;
-                    localStorage.setItem('nc_bot_map', data.mapId);
-                    document.getElementById('nch-map').textContent = data.mapId;
-                }
-            }
-            e.target.textContent = '⏹ หยุดระบบผู้ช่วย';
-            e.target.style.background = '#e53e3e';
-            setStatus('เริ่มทำงาน...');
-        } else {
-            e.target.textContent = '▶ เริ่มระบบผู้ช่วย';
-            e.target.style.background = '#38a169';
-            setStatus('หยุดทำงานชั่วคราว');
-        }
-    });
-
+    ensureUI();
     setInterval(runRoutine, 2000);
 })();
