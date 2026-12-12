@@ -1,22 +1,35 @@
 // ==UserScript==
 // @name         Night Camp Smart Assistant
 // @namespace    http://tampermonkey.net/
-// @version      1.0.2
+// @version      1.0.3
 // @description  ผู้ช่วยฟาร์มต่อเนื่อง Night Camp + แจ้งเตือน Telegram
 // @author       anwat0954
 // @match        *://*.nightcamp.app/*
 // @match        *://nightcamp.app/*
+// @match        *://*.cloudfront.net/*
 // @updateURL    https://raw.githubusercontent.com/anwat0954/nightcamp-helper/main/nightcamp-helper.user.js
 // @downloadURL  https://raw.githubusercontent.com/anwat0954/nightcamp-helper/main/nightcamp-helper.user.js
-// @grant        GM_xmlhttpRequest
-// @connect      api.telegram.org
+// @grant        unsafeWindow
 // @run-at       document-idle
 // ==/UserScript==
 
 (function() {
     'use strict';
 
-    // ================= ค่าเริ่มต้น & การตั้งค่า =================
+    const win = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+
+    // ตรวจสอบว่าอยู่ในหน้าที่มีตัวเกมจริงหรือไม่ (หน้าหลักหรือใน iframe)
+    function isGameContext() {
+        return Boolean(
+            win.__A ||
+            win.NC ||
+            document.getElementById('autofarm') ||
+            document.getElementById('p3fall') ||
+            document.querySelector('canvas')
+        );
+    }
+
+    // ค่าเริ่มต้น & การตั้งค่า
     const STATE = {
         enabled: false,
         targetMap: localStorage.getItem('nc_bot_map') || '',
@@ -28,8 +41,9 @@
         statusText: 'รอกดเริ่มทำงาน'
     };
 
-    // ================= สร้างหน้าต่างควบคุม (Floating UI) =================
+    // สร้างหน้าต่างควบคุม (Floating UI)
     function ensureUI() {
+        if (!isGameContext()) return;
         if (document.getElementById('nc-helper-ui')) return;
         if (!document.body) return;
 
@@ -45,7 +59,7 @@
         `;
         ui.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; border-bottom:1px solid #2c3545; padding-bottom:6px;">
-                <strong style="color:#63b3ed;">⛺ Night Camp Helper v1.0.2</strong>
+                <strong style="color:#63b3ed;">⛺ Night Camp Helper v1.0.3</strong>
                 <span id="nch-ch" style="font-size:11px; background:#2d3748; padding:2px 6px; border-radius:4px;">CH: -</span>
             </div>
             <div style="margin-bottom:8px; line-height:1.5;">
@@ -139,27 +153,18 @@
         }
     }
 
-    // ================= ฟังก์ชันส่งแจ้งเตือน Telegram =================
+    // ฟังก์ชันส่งแจ้งเตือน Telegram
     function sendTelegram(msg) {
         if (!STATE.tgToken || !STATE.tgChatId) return;
         const url = `https://api.telegram.org/bot${STATE.tgToken}/sendMessage`;
-        if (typeof GM_xmlhttpRequest === 'function') {
-            GM_xmlhttpRequest({
-                method: 'POST',
-                url: url,
-                headers: { 'Content-Type': 'application/json' },
-                data: JSON.stringify({ chat_id: STATE.tgChatId, text: `⛺ [Night Camp]\n${msg}` })
-            });
-        } else {
-            fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chat_id: STATE.tgChatId, text: `⛺ [Night Camp]\n${msg}` })
-            }).catch(() => {});
-        }
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: STATE.tgChatId, text: `⛺ [Night Camp]\n${msg}` })
+        }).catch(() => {});
     }
 
-    // ================= ตัวช่วยจัดการคำสั่งเกม =================
+    // ตัวช่วยจัดการคำสั่งเกม
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const setStatus = txt => {
         STATE.statusText = txt;
@@ -169,7 +174,7 @@
 
     function playBeep() {
         try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const ctx = new (win.AudioContext || win.webkitAudioContext)();
             const osc = ctx.createOscillator();
             osc.type = 'sine';
             osc.frequency.setValueAtTime(520, ctx.currentTime);
@@ -180,8 +185,8 @@
     }
 
     function getGameData() {
-        const A = window.__A || {};
-        const NC = window.NC || {};
+        const A = win.__A || {};
+        const NC = win.NC || {};
         const mapId = A['s.mapId'] || '';
         const chId = A['s.channelId'] || '-';
         const isDead = Boolean(A['p.dead'] || A['s.dead']);
@@ -209,11 +214,12 @@
         }
     }
 
-    // ================= ลำดับการทำงานอัตโนมัติ =================
+    // ลำดับการทำงานอัตโนมัติ
     async function runRoutine() {
         ensureUI();
-        const data = getGameData();
+        if (!isGameContext()) return;
 
+        const data = getGameData();
         const chEl = document.getElementById('nch-ch');
         const plEl = document.getElementById('nch-players');
         if (chEl) chEl.textContent = `CH: ${data.chId}`;
@@ -241,8 +247,8 @@
             STATE.busy = true;
 
             setStatus('🔨 กำลังซ่อมอุปกรณ์...');
-            if (window.NC && window.NC.CraftGo && typeof window.NC.CraftGo.open === 'function') {
-                window.NC.CraftGo.open('repair');
+            if (win.NC && win.NC.CraftGo && typeof win.NC.CraftGo.open === 'function') {
+                win.NC.CraftGo.open('repair');
                 await sleep(800);
                 const repairAll = document.getElementById('cg-all');
                 if (repairAll) repairAll.click();
@@ -274,8 +280,8 @@
             }
 
             setStatus(`🚀 กำลังวาร์ปกลับ ${STATE.targetMap}...`);
-            if (window.NC && typeof window.NC.mapGo === 'function') {
-                window.NC.mapGo(STATE.targetMap);
+            if (win.NC && typeof win.NC.mapGo === 'function') {
+                win.NC.mapGo(STATE.targetMap);
             } else {
                 const pin = document.querySelector(`.mw-pin[data-map="${STATE.targetMap}"]`);
                 if (pin) pin.click();
@@ -295,8 +301,8 @@
                 if (canHop) {
                     STATE.busy = true;
                     setStatus(`🏃 คนเกิน (${data.playerCount} คน) กำลังย้าย CH...`);
-                    if (window.NC && window.NC.ChannelWin && typeof window.NC.ChannelWin.open === 'function') {
-                        window.NC.ChannelWin.open();
+                    if (win.NC && win.NC.ChannelWin && typeof win.NC.ChannelWin.open === 'function') {
+                        win.NC.ChannelWin.open();
                         await sleep(1000);
                         const chItems = Array.from(document.querySelectorAll('#chw-list button, #chw-list .chw-row'));
                         const targetCh = chItems.find(el => !el.classList.contains('on') && !el.classList.contains('cur'));
@@ -326,5 +332,5 @@
     }
 
     ensureUI();
-    setInterval(runRoutine, 2000);
+    setInterval(runRoutine, 1500);
 })();
